@@ -1,4 +1,9 @@
 # Changelog
+## 1.0.10 — 2026-12-06
+
+- Terminal usage-limit failover honors OMP's structured `errorId` `Flag.UsageLimit` bit and `errorClassificationMessage`, and recognizes quota phrasing from Anthropic, xAI, Cursor, and OpenAI-compatible providers (credit balance, spend limits, prepaid balance, `personal-team-blocked`, insufficient balance) without treating ordinary rate throttles as quota exhaustion.
+- Ranks Anthropic `claude-mythos-*` models as frontier fits for stages A and C.
+
 ## 1.0.9 — 2026-11-13
 
 - Added Elephant-Goldfish Model (EGM) as workflow skill 4 in `/pi-marg` intake; "PiMarg chooses the best available skill" is now 5, so a saved route that held the old option 4 loses its highlight once and is otherwise unaffected. EGM routes work types 1, 2, 3, 6, and 7 through `egm-brainstorm`, `egm-draft`, `egm-review`/`egm-review-loop`, and `egm-drift-report`, and requires the `egm` plugin plus the `task` tool for fresh-context Goldfish review. It has no debugging or security route, so types 4 and 5 fall back to another spine.

@@ -129,6 +129,11 @@ export const MODEL_STATE_TYPE = "co.sangyaa.pi-marg.model-routing.v1";
 export const STAGES: AutoStage[] = ["A", "B", "C", "D"];
 export const FALLBACK_LEVELS: FallbackLevel[] = ["high", "low"];
 
+// OMP classifies usage-limit failures per provider and sets this bit on
+// AssistantMessage.errorId (`Flag.UsageLimit` in @oh-my-pi/pi-ai). Pi messages
+// carry no errorId, so the text patterns below remain the Pi fallback.
+const OMP_USAGE_LIMIT_ERROR_FLAG = 0x0008_0000;
+
 const USAGE_LIMIT_PATTERNS = [
   /usage[\s_-]*limit/i,
   /quota[^\n]{0,40}(?:exceeded|exhausted|reached|depleted|limit)/i,
@@ -138,6 +143,15 @@ const USAGE_LIMIT_PATTERNS = [
   /available\s+balance[^\n]{0,40}(?:\b0\b|depleted|exhausted|insufficient)/i,
   /out\s+of\s+(?:budget|credits?)/i,
   /credits?\s+(?:are\s+)?exhausted/i,
+  /run\s+out\s+of\s+credits?/i,
+  /credit\s+balance\s+is\s+too\s+low/i,
+  /\b(?:exceed\w*|insufficient|not\s+enough)\b[^\n]{0,40}\bcredits?\b/i,
+  /\busage\s+credits\s+are\s+required\b|\bcredits_required\b/i,
+  /spend(?:ing)?[\s_-]?(?:limit|cap)\b/i,
+  /out\s+of\s+(?:extra\s+)?usage/i,
+  /personal-team-blocked/i,
+  /\busage_pricing_required\b|\bprepaid\s+balance\b[^\n]{0,40}\b(?:used\s+up|exhausted|depleted)\b/i,
+  /insufficient[\s_-]*balance|balance[\s_-]*exhausted/i,
   /agent\s+compute\s+units?[^\n]{0,40}(?:exhausted|depleted|limit|remaining\s*:?\s*0)/i,
   /\bACUs?\b[^\n]*(?:exhausted|limit|remaining\s*:?\s*0)/i,
 ];
@@ -159,7 +173,7 @@ const EXACT_MODEL_EXECUTION_TOOLS = new Set([
 ]);
 
 const FRONTIER_PATTERNS: Array<[ModelCandidate["choice"], RegExp]> = [
-  ["claude-frontier", /(?:claude[^\n]*(?:fable|opus)|(?:fable|opus)[^\n]*claude)/i],
+  ["claude-frontier", /(?:claude[^\n]*(?:fable|mythos|opus)|(?:fable|mythos|opus)[^\n]*claude)/i],
   ["openai-frontier", /(?:gpt[^\n]*(?:astra|\bsol\b)|(?:astra|\bsol\b)[^\n]*gpt)/i],
   ["grok-frontier", /grok[^\n]*4[._ -](?:[6-9]|\d{2,})(?:\b|[-_])/i],
 ];
@@ -302,7 +316,12 @@ export function findTerminalUsageLimitFailure(messages: readonly unknown[]): Ter
     const message = asRecord(messages[index]);
     if (message?.role !== "assistant") continue;
     if (message.stopReason !== "error" || typeof message.errorMessage !== "string") return undefined;
-    if (!isUsageLimitErrorText(message.errorMessage)) return undefined;
+    const classificationText = typeof message.errorClassificationMessage === "string"
+      ? message.errorClassificationMessage
+      : message.errorMessage;
+    const flaggedByRuntime = typeof message.errorId === "number"
+      && (message.errorId & OMP_USAGE_LIMIT_ERROR_FLAG) !== 0;
+    if (!flaggedByRuntime && !isUsageLimitErrorText(classificationText)) return undefined;
     return {
       role: "assistant",
       stopReason: "error",

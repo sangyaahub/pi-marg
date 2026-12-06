@@ -58,6 +58,14 @@ describe("model routing", () => {
     }
   });
 
+  test("ranks claude-mythos as a frontier model", () => {
+    const catalog = buildModelCatalog([
+      { provider: "anthropic", id: "claude-mythos-5", name: "Claude Mythos 5" },
+      { provider: "anthropic", id: "claude-opus-4-5", name: "Claude Opus 4.5" },
+    ], false);
+    expect(catalog.A.find((item) => item.selector === "anthropic/claude-mythos-5")?.tier).toBe("frontier");
+  });
+
   test("shows every live runtime model in every stage while ranking stage fits first", () => {
     const liveModels: ModelLike[] = [
       ...models,
@@ -404,6 +412,16 @@ describe("model routing", () => {
     expect(isUsageLimitErrorText("HTTP 429 retry after 5 seconds")).toBe(false);
     expect(isUsageLimitErrorText("rate_limit_exceeded; try again shortly")).toBe(false);
     expect(isUsageLimitErrorText("TypeError: cannot read property 'id'")).toBe(false);
+    expect(isUsageLimitErrorText("Your credit balance is too low to access the Claude API. Please go to Console to top up your balance.")).toBe(true);
+    expect(isUsageLimitErrorText("This request would exceed your available credits given your current in-flight requests.")).toBe(true);
+    expect(isUsageLimitErrorText("Usage credits are required for this model (error_code: credits_required)")).toBe(true);
+    expect(isUsageLimitErrorText("Your account has reached its monthly spend limit.")).toBe(true);
+    expect(isUsageLimitErrorText("This request was blocked by personal-team-blocked.")).toBe(true);
+    expect(isUsageLimitErrorText("ERROR_USAGE_PRICING_REQUIRED: Your prepaid balance is used up")).toBe(true);
+    expect(isUsageLimitErrorText("Insufficient Balance")).toBe(true);
+    expect(isUsageLimitErrorText("You have run out of credits")).toBe(true);
+    expect(isUsageLimitErrorText("Rate limit will reset in 30 seconds")).toBe(false);
+    expect(isUsageLimitErrorText("429 Too many requests per minute")).toBe(false);
     expect(modelToolUsageLimitFailure({
       isError: true,
       toolCallId: "devin-1",
@@ -452,6 +470,27 @@ describe("model routing", () => {
       { role: "assistant", stopReason: "stop", content: [] },
       { role: "assistant", stopReason: "error", errorMessage: "monthly usage limit reached", timestamp: 42 },
     ])?.timestamp).toBe(42);
+  });
+
+  test("honors the OMP usage-limit errorId flag and classification text", () => {
+    const flag = 0x0008_0000;
+    expect(findTerminalUsageLimitFailure([
+      { role: "assistant", stopReason: "error", errorMessage: "request failed", errorId: flag | 0x1000 },
+    ])?.errorMessage).toBe("request failed");
+    expect(findTerminalUsageLimitFailure([
+      { role: "assistant", stopReason: "error", errorMessage: "request failed", errorId: 0x1000 },
+    ])).toBeUndefined();
+    expect(findTerminalUsageLimitFailure([
+      {
+        role: "assistant",
+        stopReason: "error",
+        errorMessage: "display-only diagnostic noise",
+        errorClassificationMessage: "personal-team-blocked",
+      },
+    ])?.errorMessage).toBe("display-only diagnostic noise");
+    expect(findTerminalUsageLimitFailure([
+      { role: "assistant", stopReason: "error", errorMessage: "display-only diagnostic noise" },
+    ])).toBeUndefined();
   });
 
   test("numbers options and matches the exact numbered label", () => {
